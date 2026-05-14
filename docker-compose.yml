@@ -1,0 +1,89 @@
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:18.3-alpine
+    container_name: medusa_postgres_quickmart
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: medusa_quickmart
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data_quickmart:/var/lib/postgresql/18/data
+    networks:
+      - medusa_network_quickmart
+
+  # Redis
+  redis:
+    image: redis:8.6.2-alpine
+    container_name: medusa_redis_quickmart
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    networks:
+      - medusa_network_quickmart
+
+  # Medusa Server
+  # This service runs the Medusa backend application
+  # and the admin dashboard.
+  medusa:
+    build: .
+    container_name: medusa_backend_quickmart
+    restart: unless-stopped
+    depends_on:
+      - postgres
+      - redis
+    ports:
+      - "9001:9000"
+      - "5174:5173"
+    environment:
+      - NODE_ENV=development
+      # - DATABASE_URL=postgres://postgres:postgres@postgres:5432/medusa_quickmart
+      # - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgres://postgres:postgres@medusa_postgres_quickmart:5432/medusa_quickmart
+      - REDIS_URL=redis://medusa_redis_quickmart:6379
+    env_file:
+      - apps/backend/.env
+    volumes:
+      - .:/server
+      - /server/node_modules
+      - /server/apps/backend/node_modules
+    networks:
+      - medusa_network_quickmart
+
+  # Storefront
+  # This service runs the Next.js storefront.
+  storefront:
+    build: .
+    container_name: medusa_storefront_quickmart
+    restart: unless-stopped
+    depends_on:
+      - medusa
+    ports:
+      - "8001:8000"
+    environment:
+      - NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://medusa:9000
+      # Docker Desktop (Windows/macOS) often misses filesystem events from bind mounts.
+      # Polling makes Next.js dev pick up changes reliably.
+      - WATCHPACK_POLLING=true
+      - WATCHPACK_POLLING_INTERVAL=1000
+    env_file:
+      - apps/storefront/.env
+    volumes:
+      - .:/server
+      - /server/node_modules
+      - /server/apps/backend/node_modules
+      - /server/apps/storefront/node_modules
+      - /server/apps/storefront/.next
+    entrypoint: ["./start-storefront.sh"]
+    networks:
+      - medusa_network_quickmart
+
+volumes:
+  postgres_data_quickmart:
+
+networks:
+  medusa_network_quickmart:
+    driver: bridge
